@@ -43,6 +43,12 @@ public static class Control {
         new Thread(() => { try { if (CloseAll(0)) { Log("  control: Claude closed"); Tell("Claude closed"); } } catch (Exception e) { Log("  control: close failed: " + e.Message); } }) { IsBackground = true }.Start();
     }
     public static void Rest() { if (Active) q.Add(new Item { cmd = 'r' }); }          // stop listening but keep the session
+    public static void Mute(bool on) { if (Active) q.Add(new Item { cmd = on ? 'm' : 'u' }); }
+    // Plain "mute" / "unmute". While muted, any very short phrase ending in "mute" counts as unmute.
+    public static char MuteWord(string s, bool muted) {
+        if (muted) return Regex.IsMatch(s, @"^\W*(\w+\W+){0,2}(un|an|on)?-?mute\W*$", RegexOptions.IgnoreCase) ? 'u' : '\0';
+        return Regex.IsMatch(s, @"^\W*mute(\W+(me|yourself|mic|microphone))?\W*$", RegexOptions.IgnoreCase) ? 'm' : '\0';
+    }
     public static void Cancel() { if (Active) q.Add(new Item { cmd = 'c' }); }
     // Extra instructions for Claude, editable in take-control-prompt.txt next to the app.
     static string Prompt() {
@@ -147,15 +153,19 @@ public static class Control {
     static void Erase(ref int n) { if (n > 0 && Alive()) Keys(new string('\x7f', n)); n = 0; }
     static void EraseAll(ref int n) { Erase(ref n); if (Alive()) Keys("\x15"); }              // Ctrl+U: also removes anything typed by hand     // removes text that was typed but not sent
     static void Work() {
-        int typed = 0; bool open = true, close = false; string end = "conversation ended"; Pause();   // typed: characters waiting in Claude's box
+        int typed = 0; bool open = true, close = false, muted = false; string end = "conversation ended"; Pause();   // typed: characters waiting in Claude's box
         try {
             pid = FindClaude(); if (pid != 0) { CloseAll(pid); Place(); Log("  control: rejoined the open session"); } else if (!Launch()) { end = "Claude did not open"; return; }
             Tell("Listening. Finish each request with \"go\". Say \"stop\" to end.");
             while (true) {
-                Item it; if (!q.TryTake(out it, QuietMs)) { end = "nothing heard for 5 minutes, conversation ended"; return; }
+                Item it; if (!q.TryTake(out it, muted ? QuietMs * 12 : QuietMs)) { end = "nothing heard for a while, conversation ended"; return; }
                 if (it.cmd == 's') { close = true; return; }
                 if (it.cmd == 'r') return;
                 if (!Alive()) { end = "Claude was closed, conversation ended"; return; }
+                char mw = it.cmd == '\0' ? ((muted || open || !Playing()) ? MuteWord(it.text, muted) : '\0') : it.cmd;
+                if (mw == 'm') { if (!muted) { muted = true; Log("  control: muted"); Tell("Muted. Say \"unmute\" to carry on."); Resume(); } continue; }
+                if (mw == 'u') { if (muted) { muted = false; open = true; Pause(); Log("  control: unmuted"); Tell("Listening again."); } continue; }
+                if (muted && it.cmd == '\0') continue;
                 if (it.cmd == '\0' && !open) {                                  // between requests
                     if (it.wake) { open = true; Pause(); } else if (Playing()) continue; else open = true;   // music on: needs "Chanakya" first
                 }
