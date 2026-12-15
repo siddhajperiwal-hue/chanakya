@@ -134,7 +134,11 @@ public static class Control {
     }
     static bool Launch() {
         string dir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); IntPtr front = GetForegroundWindow();
-        Process.Start(new ProcessStartInfo("wt.exe", "-w new --title \"" + Title + "\" --suppressApplicationTitle -d \"" + dir + "\" claude " + Mark + " \"" + Prompt() + "\"") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized });
+        const string NoHistory = "CLAUDE_CODE_SKIP_PROMPT_HISTORY";              // keeps these conversations out of /resume; only for this launch
+        Environment.SetEnvironmentVariable(NoHistory, "1");
+        try {
+            Process.Start(new ProcessStartInfo("wt.exe", "-w new --title \"" + Title + "\" --suppressApplicationTitle -d \"" + dir + "\" claude " + Mark + " \"" + Prompt() + "\"") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized });
+        } finally { Environment.SetEnvironmentVariable(NoHistory, null); }
         var w = Stopwatch.StartNew(); pid = 0;
         while (w.ElapsedMilliseconds < 15000 && pid == 0) { Thread.Sleep(100); pid = FindClaude(); }
         Place(); if (front != IntPtr.Zero && GetForegroundWindow() != front) SetForegroundWindow(front);
