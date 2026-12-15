@@ -5,7 +5,7 @@ public class Segmenter {
     const int N = 512, H = 256, Pre = 22, Hang = 32;    // 16 ms steps: 350 ms lead-in, 510 ms of quiet ends a phrase
     public static double OpenAt = 1.8, EndAt = 0.2;   // EndAt: a phrase is over when the sound falls below this share of its loudest part
     public volatile bool Long;   // Long: dictation, so allow long sentences and a short "go"
-    public volatile float Gate;         // while dictating: sound below this level is background, not the user
+    public volatile float Gate, Hold = 0.5f;         // while dictating: sound below this level is background, not the user
     public Action<float[], double> OnPhrase;   // audio and how loud its louder parts are
     public Action OnSpeech;   // OnSpeech: someone has started talking
     readonly double[] re = new double[N], im = new double[N], win = new double[N], hist = new double[320];
@@ -25,7 +25,7 @@ public class Segmenter {
         if (fr < 60 || fr % 8 == 0) { var t = new double[have]; Array.Copy(hist, t, have); Array.Sort(t); floor = Math.Max(t[(int)(have * 0.35)], 0.02); }
         fr++;
         var b = new float[H]; Array.Copy(inb, N - H, b, 0, H);
-        bool voice = fr > 30 && sm > floor * OpenAt && sm > (cur == null ? Gate : Gate * 0.5) && (cur == null || sm > peak * EndAt);
+        bool voice = fr > 30 && sm > floor * OpenAt && sm > (cur == null ? Gate : Gate * Hold) && (cur == null || sm > peak * EndAt);
         if (cur == null) {
             pre.Enqueue(b); if (pre.Count > Pre) pre.Dequeue();
             if (voice) { cur = new List<float>(); foreach (var p in pre) cur.AddRange(p); pre.Clear(); quiet = 0; loud = 1; peak = sm; lev.Clear(); for (int i = 0; i < cur.Count / H; i++) lev.Add(sm); }

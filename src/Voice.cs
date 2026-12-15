@@ -23,10 +23,17 @@ public class Voice : IDisposable {
     [DllImport(L, CallingConvention = CC)] static extern void transcribe_run_params_init(IntPtr p);
     // Background filter while dictating. "user" is how loud the person who said "take control" is.
     public static double GateAt = 0.25, KeepAt = 0.4; double lastCommand, user; public Action<string> OnNote = x => { };
-    void Follow(double level) { user = user * 0.8 + level * 0.2; seg.Gate = (float)(user * GateAt); }
+    void Follow(double level) { user = user * 0.8 + level * 0.2; SetGate(); }
+    // While music plays the filter is stricter, so that it neither types lyrics nor waits for the song to pause.
+    public static double MusicGateAt = 0.45, MusicKeepAt = 0.6; public Func<bool> Playing = () => false; volatile bool music;
+    public bool Music { get { return music; } set { music = value; SetGate(); } }
+    void SetGate() { seg.Hold = music ? 0.85f : 0.5f; seg.Gate = (float)(user * (music ? MusicGateAt : GateAt)); }
     static readonly System.Text.RegularExpressions.Regex Short = new System.Text.RegularExpressions.Regex(@"^\W*(send\W+)?(go|stop|close|clear|cancel|(un)?mute)\W*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase), Letters = new System.Text.RegularExpressions.Regex(@"[A-Za-z\u0900-\u097F]");
     volatile bool dictate; public Action<string, bool> OnDictation;   // text, and whether it began with the wake word
-    public bool Dictate { get { return dictate; } set { user = value ? lastCommand : 0; seg.Gate = (float)(user * GateAt); seg.Long = value; dictate = value; } }
+    public bool Dictate { get { return dictate; } set {
+            user = value ? lastCommand : 0; SetGate(); seg.Long = value; bool was = dictate; dictate = value;
+            if (value && !was) new Thread(() => { while (dictate) { Music = Playing(); Thread.Sleep(2000); } Music = false; }) { IsBackground = true }.Start();
+        } }
     static IntPtr primed;                                                       // automatic language, told to expect the name (offsets 72 and 80: vocabulary list and its length)
     static IntPtr Primed() {
         if (primed != IntPtr.Zero) return primed;
@@ -78,8 +85,8 @@ public class Voice : IDisposable {
                     double share = user > 0 ? level / user : 1; bool named = id != null;
                     if (!named && p.Length < 16000 * 12 && !Letters.IsMatch(text)) { OnNote("  background sound ignored"); continue; }   // noise comes out empty or in another script
                     text = named && rest == "" ? "" : Hear(s, p, true);
-                    if (!named && share < KeepAt && !Short.IsMatch(text)) { OnNote("  quieter voice ignored (" + share.ToString("F2") + " of yours)"); continue; }
-                    if (named || share >= KeepAt) Follow(level);
+                    if (!named && share < (music ? MusicKeepAt : KeepAt) && !Short.IsMatch(text)) { OnNote("  quieter voice ignored (" + share.ToString("F2") + " of yours)"); continue; }
+                    if (named || share >= (music ? MusicKeepAt : KeepAt)) Follow(level);
                     if (text != "" || named) OnDictation(text, named); continue;
                 }
                 if (id == null) continue;                                       // no wake word: forget it

@@ -167,7 +167,7 @@ class App : Form {
             var v = new Voice();
             v.OnCommand = (id, c) => { Spoke(); Ui(() => Command(id, c)); };
             v.OnUnsure = (id, c) => { Spoke(); Log("voice unsure: " + id + " " + c.ToString("F2")); };
-            v.OnStatus = Log; v.OnNote = Log; v.OnDictation = (x, w) => { Spoke(); Control.Text(x, w); };
+            v.OnStatus = Log; v.OnNote = Log; v.Playing = Commands.MediaPlaying; v.OnDictation = (x, w) => { Spoke(); Control.Text(x, w); };
             mic.Speech = v;
         } catch (Exception e) { Log("voice failed to start: " + e.Message); }
     }
@@ -183,7 +183,7 @@ class App : Form {
         if (id == "control") {
             if (Control.Active) { Control.Tell("Already listening. Finish your request with \"go\"."); return; }
             Control.OnEnd = () => { var sp = mic.Speech; if (sp != null) sp.Dictate = false; };
-            Control.Playing = Commands.MediaPlaying; Control.Pause = PauseMedia; Control.Resume = ResumeMedia;
+            Control.Playing = Commands.MediaPlaying; 
             Control.Start(); if (mic.Speech != null) mic.Speech.Dictate = true; return;
         }
         if (id == "sleep") { if (display != 0) LightSleep(true); return; }

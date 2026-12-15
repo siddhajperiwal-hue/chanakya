@@ -30,7 +30,7 @@ public static class Control {
     struct Item { public string text; public bool wake; public char cmd; }
     static readonly BlockingCollection<Item> q = new BlockingCollection<Item>(); static readonly object con = new object(); static int pid, turn;
     public static volatile bool Active; public static Action<string> Log = s => { }, Tell = s => { };
-    public static Action OnEnd = () => { }, Pause = () => { }, Resume = () => { }; public static Func<bool> Playing = () => false;
+    public static Action OnEnd = () => { }; public static Func<bool> Playing = () => false;
 
     public static void Start() {
         if (Active) return; Item x; while (q.TryTake(out x)) { }
@@ -169,7 +169,7 @@ public static class Control {
     static void Erase(ref int n) { if (n > 0 && Alive()) Keys(new string('\x7f', n)); n = 0; }
     static void EraseAll(ref int n) { Erase(ref n); if (Alive()) Keys("\x15"); }              // Ctrl+U: also removes anything typed by hand     // removes text that was typed but not sent
     static void Work() {
-        int typed = 0; bool open = true, close = false, muted = false; string end = "conversation ended"; Pause();   // typed: characters waiting in Claude's box
+        int typed = 0; bool open = true, close = false, muted = false; string end = "conversation ended";   // typed: characters waiting in Claude's box
         try {
             pid = FindClaude(); if (pid != 0) { CloseAll(pid); Place(); Log("  control: rejoined the open session"); } else if (!Launch()) { end = "Claude did not open"; return; }
             Tell("Listening. Finish each request with \"go\". \"Stop\" interrupts Claude, \"close\" ends.");
@@ -179,11 +179,11 @@ public static class Control {
                 if (it.cmd == 'r') return;
                 if (!Alive()) { end = "Claude was closed, conversation ended"; return; }
                 char mw = it.cmd == '\0' ? ((muted || open || !Playing()) ? MuteWord(it.text, muted) : '\0') : it.cmd;
-                if (mw == 'm') { if (!muted) { muted = true; Log("  control: muted"); Tell("Muted. Say \"unmute\" to carry on."); Resume(); } continue; }
-                if (mw == 'u') { if (muted) { muted = false; open = true; Pause(); Log("  control: unmuted"); Tell("Listening again."); } continue; }
+                if (mw == 'm') { if (!muted) { muted = true; Log("  control: muted"); Tell("Muted. Say \"unmute\" to carry on."); } continue; }
+                if (mw == 'u') { if (muted) { muted = false; open = true; Log("  control: unmuted"); Tell("Listening again."); } continue; }
                 if (muted && it.cmd == '\0') continue;
                 if (it.cmd == '\0' && !open) {                                  // between requests
-                    if (it.wake) { open = true; Pause(); } else if (Playing()) continue; else open = true;   // music on: needs "Chanakya" first
+                    if (it.wake) open = true; else if (Playing()) continue; else open = true;   // music on: needs "Chanakya" first
                 }
                 char w = it.cmd == 'c' || it.cmd == 'x' ? it.cmd : Word(it.text); if (w == 's') { close = true; return; }
                 if (w == 'x') { open = true; Halt(typed); continue; }
@@ -193,10 +193,10 @@ public static class Control {
                 if (s != "") { s = (typed > 0 ? " " : "") + s; if (!Keys(s)) { end = "could not reach Claude, conversation ended"; return; } typed += s.Length; }
                 if (!go || typed == 0) continue;
                 Thread.Sleep(150); if (!Keys("\r")) { end = "could not reach Claude, conversation ended"; return; }
-                typed = 0; open = false; running = true; Log("  control: sent"); Resume();
+                typed = 0; open = false; running = true; Log("  control: sent");
                 int my = ++turn; new Thread(() => Reply(my)) { IsBackground = true }.Start();
             }
         } catch (Exception e) { end = "failed: " + e.Message; }
-        finally { try { if (close) { CloseAll(0); end = "conversation ended, Claude closed"; } else Erase(ref typed); } catch (Exception e) { Log("  control: " + e.Message); } Active = false; Log("  control: " + end); Tell(end); Resume(); OnEnd(); }
+        finally { try { if (close) { CloseAll(0); end = "conversation ended, Claude closed"; } else Erase(ref typed); } catch (Exception e) { Log("  control: " + e.Message); } Active = false; Log("  control: " + end); Tell(end); OnEnd(); }
     }
 }
