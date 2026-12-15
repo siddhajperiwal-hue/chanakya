@@ -1,0 +1,7 @@
+# Speech engine and model (about 830 MB, copied from the Handy app)
+engine/
+# Built app and logs
+*.exe
+*.log
+# Stored PIN, in case it is ever copied here
+pin.dat

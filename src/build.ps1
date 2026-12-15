@@ -1,0 +1,3 @@
+$f="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"; $w="$env:WINDIR\System32\WinMetadata"
+$out=if($args[0]){$args[0]}else{"$PSScriptRoot\..\ClapWake.exe"}
+& "$f\csc.exe" /nologo /target:winexe /platform:x64 /optimize "/out:$out" "/r:$f\Microsoft.CSharp.dll" "/r:$f\System.Management.dll" "/r:$f\System.Runtime.dll" "/r:$f\System.Runtime.InteropServices.WindowsRuntime.dll" "/r:$w\Windows.Foundation.winmd" "/r:$w\Windows.Media.winmd" "$PSScriptRoot\ClapWake.cs" "$PSScriptRoot\Detector.cs" "$PSScriptRoot\Voice.cs" "$PSScriptRoot\Segmenter.cs" "$PSScriptRoot\Matcher.cs" "$PSScriptRoot\Control.cs" "$PSScriptRoot\Commands.cs"

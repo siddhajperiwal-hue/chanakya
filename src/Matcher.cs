@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.RegularExpressions;
+// Turns a transcript (English or Hindi script) into a command, only if the whole phrase is "Chanakya <command>".
+public static class Matcher {
+    static readonly string[][] Cmds = {
+        new[] { "sleep", "light sleep", "lait slip" }, new[] { "next", "next song", "nekst song", "nek song", "nekst sang" },
+        new[] { "chrome", "open chrome", "opan krom" }, new[] { "lock", "lock" }, new[] { "unlock", "unlock", "anlok", "on lock", "and lock" }, new[] { "control", "take control", "tek kantrol", "tek kontrol" }, new[] { "stop", "stop", "stap" }, new[] { "cancel", "cancel", "kainsal" },
+        new[] { "clear", "clear", "kliyar", "klir" },
+        new[] { "music", "music", "myujik" }, new[] { "claude", "claude", "cloud", "klod", "kloj", "klord", "klor", "klaud" },
+        new[] { "codex", "gpt", "jipiti", "chat gpt", "chait jipiti", "chet jipiti", "codex", "kodek", "kode x" } };
+    static readonly string[] VolWords = { "volume", "volyum", "valyum", "bolivud" };
+    static readonly List<KeyValuePair<string, int>> Nums = new List<KeyValuePair<string, int>>();
+    static Matcher() {
+        string[] u1 = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".Split(' ');
+        string[] u2 = "jiro van tu tri for faiv siks sevan et nain ten ilevan tvelv tartin fortin fiftin sikstin sevantin etin naintin".Split(' ');
+        string[] t1 = "x x twenty thirty forty fifty sixty seventy eighty ninety".Split(' '), t2 = "x x tventi tarti forti fifti siksti sevanti eti nainti".Split(' ');
+        foreach (var f in new[] { new[] { u1, t1 }, new[] { u2, t2 } }) for (int n = 0; n < 100; n++) Nums.Add(new KeyValuePair<string, int>(Sound(n < 20 ? f[0][n] : f[1][n / 10] + (n % 10 == 0 ? "" : f[0][n % 10])), n));
+        foreach (var h in new[] { "hundred", "one hundred", "handred", "van handred", "full", "ful" }) Nums.Add(new KeyValuePair<string, int>(Sound(h), 100));
+    }
+    // Hindi script to rough Latin spelling.
+    static string Latin(string s) {
+        const string cons = "k kh g gh n ch chh j jh n t th d dh n t th d dh n n p ph b bh m y r r l l l v sh sh s h";
+        var c = cons.Split(' '); var o = new StringBuilder(); bool inherent = false;
+        s = s.Normalize(NormalizationForm.FormD);
+        foreach (char ch in s) {
+            int x = ch - 0x900;
+            if (x < 0 || x > 0x7F) { inherent = false; o.Append(ch); continue; }
+            if (x >= 0x15 && x <= 0x39) { if (inherent) o.Append('a'); o.Append(c[x - 0x15]); inherent = true; continue; }
+            if (x == 0x4D) { inherent = false; continue; }
+            if (x == 0x3C) continue;
+            if (x >= 0x66 && x <= 0x6F) { o.Append((char)('0' + x - 0x66)); inherent = false; continue; }
+            if (x >= 1 && x <= 3) { if (inherent) o.Append('a'); inherent = false; if (x < 3) o.Append('n'); continue; }
+            string v = x == 0x3E || x == 5 || x == 6 ? "a" : x == 0x3F || x == 0x40 || x == 7 || x == 8 ? "i" : x == 0x41 || x == 0x42 || x == 9 || x == 10 ? "u"
+                : (x >= 0x45 && x <= 0x47) || (x >= 0x0D && x <= 0x0F) ? "e" : x == 0x48 || x == 0x10 ? "ai" : (x >= 0x49 && x <= 0x4B) || (x >= 0x11 && x <= 0x13) ? "o" : x == 0x4C || x == 0x14 ? "au" : "";
+            o.Append(v); if (v != "") inherent = false;
+        }
+        return o.ToString();
+    }
+    // Collapses spelling differences: "Chrome"/"krom", "music"/"myujik".
+    static string Sound(string s) {
+        s = Regex.Replace(Latin(s).ToLowerInvariant(), "[^a-z0-9]", "");
+        s = s.Replace("chh", "ch").Replace("sh", "s").Replace("ch", "C").Replace("ph", "f").Replace("th", "t").Replace("dh", "d").Replace("kh", "k").Replace("gh", "").Replace("bh", "b").Replace("jh", "j");
+        s = s.Replace("ck", "k").Replace("x", "ks").Replace("c", "k").Replace("q", "k").Replace("w", "v").Replace("z", "j").Replace("ee", "i").Replace("oo", "u").Replace("y", "i");
+        s = Regex.Replace(s, "([A-Za-z])\\1+", "$1"); return s.Replace("Crom", "krom");
+    }
+    static double Sim(string a, string b) {
+        var p = new int[b.Length + 1]; for (int j = 0; j <= b.Length; j++) p[j] = j;
+        for (int i = 1; i <= a.Length; i++) { int d = p[0]; p[0] = i; for (int j = 1; j <= b.Length; j++) { int t = p[j]; p[j] = Math.Min(Math.Min(p[j] + 1, p[j - 1] + 1), d + (a[i - 1] == b[j - 1] ? 0 : 1)); d = t; } }
+        double r = 1 - (double)p[b.Length] / Math.Max(1, Math.Max(a.Length, b.Length));
+        return Math.Min(a.Length, b.Length) <= 4 && r < 1 ? 0 : r;               // short words must match exactly
+    }
+    static string Best(string z, out double score) {
+        string id = null; score = 0;
+        foreach (var c in Cmds) for (int i = 1; i < c.Length; i++) { double s = Sim(z, Sound(c[i])); if (s > score) { score = s; id = c[0]; } }
+        foreach (var vw in VolWords) {
+            string v = Sound(vw); if (!z.StartsWith(v)) continue;
+            string r = Regex.Replace(z.Substring(v.Length), "(persent|pers[ae]nt|perkent)$", ""); int n;
+            if (int.TryParse(r, out n)) { if (n <= 100) { score = 1; return "volume " + n; } continue; }
+            double b1 = 0, b2 = 0; int bn = -1;
+            foreach (var k in Nums) { double s = r == k.Key ? 1 : Sim(r, k.Key); if (s > b1) { if (k.Value != bn) b2 = b1; b1 = s; bn = k.Value; } else if (k.Value != bn && s > b2) b2 = s; }
+            if (b1 > score && b1 - b2 > 0.05) { score = b1; id = "volume " + bn; }
+        }
+        return id;
+    }
+    public const double Enough = 0.75;
+    // Returns null if the wake word was not said. Otherwise the best command, its score, and what followed the wake word.
+    public static string Match(string text, out double score, out string rest) {
+        score = 0; rest = null; string best = null; int cut = text.IndexOf("<|"); if (cut >= 0) text = text.Substring(0, cut);
+        string z = Sound(text); var m = Regex.Match(z, "^(C|k|j|s)h?[aeiou]+[nrl]+[aeiou]*k[aeiou]+");
+        if (!m.Success) return null;
+        for (int e = m.Length; e > 2 && "aeiou".IndexOf(z[e - 1]) >= 0; e--) foreach (int skip in new[] { 0, 1 }) {
+            if (skip == 1 && !(e < z.Length && z[e] == 'm')) continue;            // "Chanakyam music"
+            double s; string id = Best(z.Substring(e + skip), out s); if (id != null && s > score) { score = s; best = id; }
+        }
+        rest = z.Substring(m.Length); return best ?? "?";
+    }
+}
