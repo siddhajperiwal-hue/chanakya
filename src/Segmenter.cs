@@ -5,7 +5,9 @@ public class Segmenter {
     const int N = 512, H = 256, Pre = 22, Hang = 32;    // 16 ms steps: 350 ms lead-in, 510 ms of quiet ends a phrase
     public static double OpenAt = 1.8, EndAt = 0.2;   // EndAt: a phrase is over when the sound falls below this share of its loudest part
     public volatile bool Long;   // Long: dictation, so allow long sentences and a short "go"
-    public Action<float[]> OnPhrase; public Action OnSpeech;   // OnSpeech: someone has started talking
+    public volatile float Gate;         // while dictating: sound below this level is background, not the user
+    public Action<float[], double> OnPhrase;   // audio and how loud its louder parts are
+    public Action OnSpeech;   // OnSpeech: someone has started talking
     readonly double[] re = new double[N], im = new double[N], win = new double[N], hist = new double[320];
     readonly float[] inb = new float[N]; readonly Queue<float[]> pre = new Queue<float[]>(); List<float> cur;
     double floor = 1, sm; int fill, quiet, loud; long fr; double peak; readonly List<double> lev = new List<double>();   // lev: loudness of each step in cur
@@ -23,7 +25,7 @@ public class Segmenter {
         if (fr < 60 || fr % 8 == 0) { var t = new double[have]; Array.Copy(hist, t, have); Array.Sort(t); floor = Math.Max(t[(int)(have * 0.35)], 0.02); }
         fr++;
         var b = new float[H]; Array.Copy(inb, N - H, b, 0, H);
-        bool voice = fr > 30 && sm > floor * OpenAt && (cur == null || sm > peak * EndAt);
+        bool voice = fr > 30 && sm > floor * OpenAt && sm > (cur == null ? Gate : Gate * 0.5) && (cur == null || sm > peak * EndAt);
         if (cur == null) {
             pre.Enqueue(b); if (pre.Count > Pre) pre.Dequeue();
             if (voice) { cur = new List<float>(); foreach (var p in pre) cur.AddRange(p); pre.Clear(); quiet = 0; loud = 1; peak = sm; lev.Clear(); for (int i = 0; i < cur.Count / H; i++) lev.Add(sm); }
@@ -33,17 +35,18 @@ public class Segmenter {
         if (voice) { quiet = 0; if (++loud == 12 && OnSpeech != null) OnSpeech(); } else quiet++;
         if (cur.Count > 16000 * (Long ? 25 : 5)) { Split(); return; }
         if (quiet < (Long ? 22 : Hang)) return;
-        if (loud >= (Long ? 11 : 22) && OnPhrase != null) OnPhrase(cur.ToArray()); // under 350 ms of sound is a click or clap
+        if (loud >= (Long ? 6 : 22) && OnPhrase != null) OnPhrase(cur.ToArray(), Level(lev.Count)); // under 350 ms of sound is a click or clap
         cur = null;
     }
     // Constant sound with no pause: cut at the quietest moment and carry on, so a command inside it is never lost.
     void Split() {
         int best = lev.Count / 2; double low = double.MaxValue;
         for (int i = 60; i < lev.Count - 12; i++) { double v = 0; for (int k = -5; k <= 5; k++) v += lev[i + k]; if (v < low) { low = v; best = i; } }
-        if (loud >= 22 && OnPhrase != null) OnPhrase(cur.GetRange(0, best * H).ToArray());
+        if (loud >= 22 && OnPhrase != null) OnPhrase(cur.GetRange(0, best * H).ToArray(), Level(best));
         cur.RemoveRange(0, best * H); lev.RemoveRange(0, best); peak = 0; foreach (double v in lev) peak = Math.Max(peak, v);
         loud = 0; foreach (double v in lev) if (v > floor * OpenAt && v > peak * EndAt) loud++; quiet = 0;
     }
+    double Level(int n) { if (n == 0) return 0; var a = lev.GetRange(0, n); a.Sort(); return a[(int)(n * 0.85)]; }
     static void Fft(double[] r, double[] m) {
         int n = r.Length;
         for (int i = 1, j = 0; i < n; i++) { int b = n >> 1; for (; (j & b) != 0; b >>= 1) j ^= b; j ^= b; if (i < j) { double t = r[i]; r[i] = r[j]; r[j] = t; } }

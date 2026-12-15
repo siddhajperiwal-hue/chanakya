@@ -167,7 +167,7 @@ class App : Form {
             var v = new Voice();
             v.OnCommand = (id, c) => { Spoke(); Ui(() => Command(id, c)); };
             v.OnUnsure = (id, c) => { Spoke(); Log("voice unsure: " + id + " " + c.ToString("F2")); };
-            v.OnStatus = Log; v.OnDictation = (x, w) => { Spoke(); Control.Text(x, w); };
+            v.OnStatus = Log; v.OnNote = Log; v.OnDictation = (x, w) => { Spoke(); Control.Text(x, w); };
             mic.Speech = v;
         } catch (Exception e) { Log("voice failed to start: " + e.Message); }
     }

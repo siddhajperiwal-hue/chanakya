@@ -16,13 +16,17 @@ public class Voice : IDisposable {
     static bool ready; static readonly object gate = new object();
     public static string Dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "engine");
     public static int UnloadMs = 10000;                                         // free the memory after 10 quiet seconds; reloading is hidden by OnSpeech
-    readonly Segmenter seg = new Segmenter(); readonly Queue<float[]> q = new Queue<float[]>(); readonly Thread th; volatile bool stop; bool busy, warm;
+    readonly Segmenter seg = new Segmenter(); struct Phrase { public float[] pcm; public double level; } readonly Queue<Phrase> q = new Queue<Phrase>(); readonly Thread th; volatile bool stop; bool busy, warm;
     public Action<string, float> OnCommand, OnUnsure; public Action<string> OnStatus, OnText;
     public bool Busy { get { return seg.InPhrase || !Idle; } }                 // still hearing or working out a phrase
     public bool Idle { get { lock (q) return q.Count == 0 && !busy; } }
     [DllImport(L, CallingConvention = CC)] static extern void transcribe_run_params_init(IntPtr p);
+    // Background filter while dictating. "user" is how loud the person who said "take control" is.
+    public static double GateAt = 0.25, KeepAt = 0.4; double lastCommand, user; public Action<string> OnNote = x => { };
+    void Follow(double level) { user = user * 0.8 + level * 0.2; seg.Gate = (float)(user * GateAt); }
+    static readonly System.Text.RegularExpressions.Regex Short = new System.Text.RegularExpressions.Regex(@"^\W*(send\W+)?(go|stop|clear|cancel|(un)?mute)\W*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase), Letters = new System.Text.RegularExpressions.Regex(@"[A-Za-z\u0900-\u097F]");
     volatile bool dictate; public Action<string, bool> OnDictation;   // text, and whether it began with the wake word
-    public bool Dictate { get { return dictate; } set { dictate = value; seg.Long = value; } }
+    public bool Dictate { get { return dictate; } set { user = value ? lastCommand : 0; seg.Gate = (float)(user * GateAt); seg.Long = value; dictate = value; } }
     static IntPtr primed;                                                       // automatic language, told to expect the name (offsets 72 and 80: vocabulary list and its length)
     static IntPtr Primed() {
         if (primed != IntPtr.Zero) return primed;
@@ -39,7 +43,7 @@ public class Voice : IDisposable {
     }
     static byte[] Z(string s) { return Encoding.UTF8.GetBytes(s + "\0"); }
     public Voice() {
-        seg.OnPhrase = p => { lock (q) { if (q.Count >= (dictate ? 12 : 3)) q.Dequeue(); q.Enqueue(p); Monitor.Pulse(q); } };
+        seg.OnPhrase = (pcm, lv) => { var p = new Phrase { pcm = pcm, level = lv }; lock (q) { if (q.Count >= (dictate ? 12 : 3)) q.Dequeue(); q.Enqueue(p); Monitor.Pulse(q); } };
         seg.OnSpeech = () => { lock (q) { warm = true; Monitor.Pulse(q); } };   // load while they are still speaking
         th = new Thread(Loop) { IsBackground = true }; th.Start();
     }
@@ -55,11 +59,11 @@ public class Voice : IDisposable {
         IntPtr s = IntPtr.Zero;
         try {
             while (!stop) {
-                float[] p = null;
+                float[] p = null; double level = 0;
                 lock (q) {
                     busy = false;
                     if (q.Count == 0 && !warm && !Monitor.Wait(q, UnloadMs) && s != IntPtr.Zero) { transcribe_close(s); s = IntPtr.Zero; }
-                    if (q.Count > 0) { p = q.Dequeue(); busy = true; }
+                    if (q.Count > 0) { var ph = q.Dequeue(); p = ph.pcm; level = ph.level; busy = true; }
                     if (warm) { warm = false; busy = true; }
                     else if (p == null) continue;
                 }
@@ -68,7 +72,16 @@ public class Voice : IDisposable {
                 bool dict = dictate; string text = p.Length < 16000 * (dict ? 12 : 5) ? Hear(s, p, false) : "";
                 if (OnText != null) OnText(text);
                 double score; string rest, id = Matcher.Match(text, out score, out rest);
-                if (dict && (id == null || score < Matcher.Enough)) { if (dictate && OnDictation != null) { text = id != null && rest == "" ? "" : Hear(s, p, true); if (text != "" || id != null) OnDictation(text, id != null); } continue; }
+                if (id != null && score >= Matcher.Enough) { lastCommand = level; if (dict) user = level; }
+                if (dict && (id == null || score < Matcher.Enough)) {
+                    if (!dictate || OnDictation == null) continue;
+                    double share = user > 0 ? level / user : 1; bool named = id != null;
+                    if (!named && p.Length < 16000 * 12 && !Letters.IsMatch(text)) { OnNote("  background sound ignored"); continue; }   // noise comes out empty or in another script
+                    text = named && rest == "" ? "" : Hear(s, p, true);
+                    if (!named && share < KeepAt && !Short.IsMatch(text)) { OnNote("  quieter voice ignored (" + share.ToString("F2") + " of yours)"); continue; }
+                    if (named || share >= KeepAt) Follow(level);
+                    if (text != "" || named) OnDictation(text, named); continue;
+                }
                 if (id == null) continue;                                       // no wake word: forget it
                 if (score >= Matcher.Enough) { if (OnCommand != null) OnCommand(id, (float)score); }
                 else if (OnUnsure != null) OnUnsure("heard Chanakya + '" + rest + "'", (float)score);
