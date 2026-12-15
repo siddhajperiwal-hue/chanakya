@@ -6,9 +6,9 @@ using System.Text.RegularExpressions;
 public static class Matcher {
     static readonly string[][] Cmds = {
         new[] { "sleep", "light sleep", "lait slip" }, new[] { "next", "next song", "nekst song", "nek song", "nekst sang" },
-        new[] { "chrome", "open chrome", "opan krom" }, new[] { "lock", "lock" }, new[] { "unlock", "unlock", "anlok", "on lock", "and lock" }, new[] { "control", "take control", "tek kantrol", "tek kontrol" }, new[] { "stop", "stop", "stap" }, new[] { "cancel", "cancel", "kainsal" },
+        new[] { "chrome", "open chrome", "opan krom" }, new[] { "lock", "lock" }, new[] { "unlock", "unlock", "anlok", "on lock", "and lock" }, new[] { "control", "take control", "tek kantrol", "tek kontrol" }, new[] { "stop", "stop", "stap", "stok" }, new[] { "cancel", "cancel", "kainsal" },
         new[] { "clear", "clear", "kliyar", "klir" },
-        new[] { "music", "music", "myujik" }, new[] { "claude", "claude", "cloud", "klod", "kloj", "klord", "klor", "klaud" },
+        new[] { "music", "music", "myujik" }, new[] { "claude", "claude", "cloud", "klod", "kloj", "klord", "klor", "klaud", "flor" },
         new[] { "codex", "gpt", "jipiti", "chat gpt", "chait jipiti", "chet jipiti", "codex", "kodek", "kode x" } };
     static readonly string[] VolWords = { "volume", "volyum", "valyum", "bolivud" };
     static readonly List<KeyValuePair<string, int>> Nums = new List<KeyValuePair<string, int>>();
@@ -64,16 +64,21 @@ public static class Matcher {
         }
         return id;
     }
-    public const double Enough = 0.75;
+    public const double Enough = 0.7;
     // Returns null if the wake word was not said. Otherwise the best command, its score, and what followed the wake word.
     public static string Match(string text, out double score, out string rest) {
         score = 0; rest = null; string best = null; int cut = text.IndexOf("<|"); if (cut >= 0) text = text.Substring(0, cut);
-        string z = Sound(text); var m = Regex.Match(z, "^(C|k|j|s)h?[aeiou]+[nrl]+[aeiou]*k[aeiou]+");
-        if (!m.Success) return null;
-        for (int e = m.Length; e > 2 && "aeiou".IndexOf(z[e - 1]) >= 0; e--) foreach (int skip in new[] { 0, 1 }) {
+        string z = Sound(text);
+        // Usual forms: Canakia, jankia, kanake, Calokia, Canatke. Without a "k" sound only longer "Ch..." forms count (Canelia, Cania, Canel), so "chal" or "China" do not.
+        var m = Regex.Match(z, "^(C|k|j|s)h?[aeiou]+[nrl]+[aeiou]*[bdgmnpt]?[aeiou]*k[aeiou]+"); int min = 3;
+        if (!m.Success) { m = Regex.Match(z, "^C[aeiou]+n[aeiou]+(l[aeiou]*|[aeiou])"); min = 5; if (!m.Success || m.Length < min) return null; }
+        for (int e = m.Length; e >= min; e--) foreach (int skip in new[] { 0, 1 }) {
             if (skip == 1 && !(e < z.Length && z[e] == 'm')) continue;            // "Chanakyam music"
-            double s; string id = Best(z.Substring(e + skip), out s); if (id != null && s > score) { score = s; best = id; }
+            string r = z.Substring(e + skip); double s; string id = Best(r, out s);
+            foreach (var c in Cmds) for (int k = 1; k < c.Length; k++) { string w = Sound(c[k]); if (w.Length >= 8 && s < 0.8 && r.StartsWith(w)) { s = 0.8; id = c[0]; } }   // clear command, then noise
+            if (id != null && s > score) { score = s; best = id; }
+            if ("aeiou".IndexOf(z[e - 1]) < 0) break;
         }
-        rest = z.Substring(m.Length); return best ?? "?";
+        rest = z.Substring(m.Length); if (min == 5 && score < 0.8) return null; return best ?? "?";
     }
 }

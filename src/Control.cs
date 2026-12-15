@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-// "Take control": a spoken conversation with Claude running in a minimized terminal.
+// "Take control": a spoken conversation with Claude running in a small terminal window at the bottom left.
 // Text goes straight into that terminal's input, so no window needs to be in front.
 public static class Control {
     [StructLayout(LayoutKind.Explicit, CharSet = CharSet.Unicode)] struct REC { [FieldOffset(0)] public ushort type; [FieldOffset(4)] public int down; [FieldOffset(8)] public ushort rep; [FieldOffset(10)] public ushort vk; [FieldOffset(12)] public ushort scan; [FieldOffset(14)] public char ch; [FieldOffset(16)] public uint state; }
@@ -98,17 +98,27 @@ public static class Control {
         }, "");
     }
     static bool Asking() { return Regex.IsMatch(Screen(), "[\u276F>]\\s*\\d\\.\\s"); }   // a menu such as a permission question
-    static void Minimize() {
-        EnumWindows((h, l) => { var t = new StringBuilder(128); GetWindowText(h, t, 128); if (t.ToString() == Title && IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, 7); return true; }, IntPtr.Zero);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+    // Small always-on-top window at the bottom left of the main screen, shown without taking the focus.
+    static void Place() {
+        var a = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea; int w = Math.Min(640, a.Width / 2), h = Math.Min(360, a.Height / 2);
+        EnumWindows((hw, l) => {
+            var t = new StringBuilder(128); GetWindowText(hw, t, 128); if (t.ToString() != Title || !IsWindowVisible(hw)) return true;
+            if (IsIconic(hw)) ShowWindow(hw, 4); SetWindowPos(hw, new IntPtr(-1), a.Left, a.Bottom - h, w, h, 0x10); return true;
+        }, IntPtr.Zero);
     }
     static bool Launch() {
-        string dir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        string dir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); IntPtr front = GetForegroundWindow();
         Process.Start(new ProcessStartInfo("wt.exe", "-w new --title \"" + Title + "\" --suppressApplicationTitle -d \"" + dir + "\" claude " + Mark + " \"" + Prompt() + "\"") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized });
         var w = Stopwatch.StartNew(); pid = 0;
-        while (w.ElapsedMilliseconds < 15000 && pid == 0) { Minimize(); Thread.Sleep(100); pid = FindClaude(); }
+        while (w.ElapsedMilliseconds < 15000 && pid == 0) { Thread.Sleep(100); pid = FindClaude(); }
+        Place(); if (front != IntPtr.Zero && GetForegroundWindow() != front) SetForegroundWindow(front);
         if (pid == 0) return false;
-        while (w.ElapsedMilliseconds < 20000 && Screen().IndexOf('\u276F') < 0) { Minimize(); Thread.Sleep(100); }
-        Minimize(); Thread.Sleep(300); Log("  control: Claude ready after " + w.ElapsedMilliseconds + " ms"); return true;
+        while (w.ElapsedMilliseconds < 20000 && Screen().IndexOf('\u276F') < 0) Thread.Sleep(100);
+        Place(); Thread.Sleep(300); Log("  control: Claude ready after " + w.ElapsedMilliseconds + " ms"); return true;
     }
     // Waits for Claude to finish, then shows its last message as a notification.
     static void Reply(int my) {
@@ -116,11 +126,11 @@ public static class Control {
             string last = ""; int same = 0; bool asked = false; Thread.Sleep(500);
             for (int i = 0; i < 1200 && my == turn && Alive(); i++) {
                 Thread.Sleep(250); string s = Screen();
-                if (!asked && Regex.IsMatch(s, "[\u276F>]\\s*\\d\\.\\s")) { asked = true; Tell("Claude needs you to choose something. Open \"" + Title + "\" from the taskbar."); }
+                if (!asked && Regex.IsMatch(s, "[\u276F>]\\s*\\d\\.\\s")) { asked = true; Tell("Claude needs you to choose something. Click the Chanakya window and choose."); }
                 if (s == last && s != "") same++; else { same = 0; last = s; }
                 if (same < 8 && !Finished(s)) continue;                                          // the screen keeps moving while Claude works
                 string r = LastMessage(s); if (r == "") { if (same > 40) return; continue; }
-                if (my == turn && !asked) Tell(r.Length > 240 ? r.Substring(0, 237) + "..." : r); return;
+                return;                                                         // the reply is visible in the small window
             }
         } catch (Exception e) { Log("  control: reply not shown: " + e.Message); }
     }
@@ -138,7 +148,7 @@ public static class Control {
     static void Work() {
         int typed = 0; bool open = true, close = false; string end = "conversation ended"; Pause();   // typed: characters waiting in Claude's box
         try {
-            pid = FindClaude(); if (pid != 0) { CloseAll(pid); Minimize(); Log("  control: rejoined the open session"); } else if (!Launch()) { end = "Claude did not open"; return; }
+            pid = FindClaude(); if (pid != 0) { CloseAll(pid); Place(); Log("  control: rejoined the open session"); } else if (!Launch()) { end = "Claude did not open"; return; }
             Tell("Listening. Finish each request with \"go\". Say \"stop\" to end.");
             while (true) {
                 Item it; if (!q.TryTake(out it, QuietMs)) { end = "nothing heard for 5 minutes, conversation ended"; return; }
@@ -151,7 +161,7 @@ public static class Control {
                 char w = it.cmd == 'c' ? 'c' : Word(it.text); if (w == 's') { close = true; return; }
                 if (w == 'c') { Erase(ref typed); Log("  control: request cleared"); continue; }
                 bool go; string s = Clean(it.text, typed == 0, out go);
-                if ((s != "" || (go && typed > 0)) && Asking()) { Tell("Claude needs you to choose something. Open \"" + Title + "\" from the taskbar."); continue; }
+                if ((s != "" || (go && typed > 0)) && Asking()) { Tell("Claude needs you to choose something. Click the Chanakya window and choose."); continue; }
                 if (s != "") { s = (typed > 0 ? " " : "") + s; if (!Keys(s)) { end = "could not reach Claude, conversation ended"; return; } typed += s.Length; }
                 if (!go || typed == 0) continue;
                 Thread.Sleep(150); if (!Keys("\r")) { end = "could not reach Claude, conversation ended"; return; }

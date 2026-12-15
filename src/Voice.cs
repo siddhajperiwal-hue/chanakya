@@ -22,10 +22,17 @@ public class Voice : IDisposable {
     [DllImport(L, CallingConvention = CC)] static extern void transcribe_run_params_init(IntPtr p);
     volatile bool dictate; public Action<string, bool> OnDictation;   // text, and whether it began with the wake word
     public bool Dictate { get { return dictate; } set { dictate = value; seg.Long = value; } }
+    static IntPtr primed;                                                       // automatic language, told to expect the name (offsets 72 and 80: vocabulary list and its length)
+    static IntPtr Primed() {
+        if (primed != IntPtr.Zero) return primed;
+        var m = Marshal.AllocHGlobal(1024); Marshal.Copy(new byte[1024], 0, m, 1024); transcribe_run_params_init(m);
+        var z = Z("Chanakya"); var w = Marshal.AllocHGlobal(z.Length); Marshal.Copy(z, 0, w, z.Length);
+        var list = Marshal.AllocHGlobal(8); Marshal.WriteIntPtr(list, w); Marshal.WriteIntPtr(m, 72, list); Marshal.WriteInt32(m, 80, 1); return primed = m;
+    }
     static IntPtr english;                                                      // engine options with language "en"
     static string Hear(IntPtr s, float[] p, bool en) {
         if (en && english == IntPtr.Zero) { var m = Marshal.AllocHGlobal(1024); Marshal.Copy(new byte[1024], 0, m, 1024); transcribe_run_params_init(m); var l = Marshal.AllocHGlobal(3); Marshal.Copy(Z("en"), 0, l, 3); Marshal.WriteIntPtr(m, 32, l); english = m; }
-        if (transcribe_run(s, p, p.Length, en ? english : IntPtr.Zero) != 0) return "";
+        if (transcribe_run(s, p, p.Length, en ? english : Primed()) != 0) return "";
         IntPtr tp = transcribe_full_text(s); int n = 0; while (Marshal.ReadByte(tp, n) != 0) n++;
         var b = new byte[n]; Marshal.Copy(tp, b, 0, n); string t = Encoding.UTF8.GetString(b); int cut = t.IndexOf("<|"); return (cut >= 0 ? t.Substring(0, cut) : t).Trim();
     }
