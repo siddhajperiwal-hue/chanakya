@@ -18,6 +18,7 @@ public class Voice : IDisposable {
     public static int UnloadMs = 10000;                                         // free the memory after 10 quiet seconds; reloading is hidden by OnSpeech
     readonly Segmenter seg = new Segmenter(); readonly Queue<float[]> q = new Queue<float[]>(); readonly Thread th; volatile bool stop; bool busy, warm;
     public Action<string, float> OnCommand, OnUnsure; public Action<string> OnStatus, OnText;
+    public bool Busy { get { return seg.InPhrase || !Idle; } }                 // still hearing or working out a phrase
     public bool Idle { get { lock (q) return q.Count == 0 && !busy; } }
     [DllImport(L, CallingConvention = CC)] static extern void transcribe_run_params_init(IntPtr p);
     volatile bool dictate; public Action<string, bool> OnDictation;   // text, and whether it began with the wake word

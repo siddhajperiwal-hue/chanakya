@@ -13,7 +13,7 @@ public class ClapDetector {
     int needed = 2;                   // claps wanted: 2, 3, or 0 = report whatever was heard
     public int Needed { get { return needed; } set { if (needed != value) { needed = value; resetAsked = true; } } }
     volatile bool resetAsked;
-    public string Levels = ""; public int SequenceMs; public double Quietest; double quietest;
+    public string Levels = ""; public int SequenceMs; public double Quietest, Loudest; double quietest, loudest; public const double LoudestFactor = 5.5;   // speech reaches about 0.10, real claps 0.13 and up
 
     // Returns the number of claps in a finished pattern, else 0.
     public int Feed(short[] s, int len) {
@@ -31,7 +31,7 @@ public class ClapDetector {
     string Trace() { var b = new System.Text.StringBuilder(); for (long i = Math.Max(1, t - 599); i <= t; i++) b.Append((int)(trace[i % 600] * 1000)).Append(i == t ? "" : ","); return b.ToString(); }
     public string LastTrace = "";
     void Miss(string why) { if (count >= 2 && OnMiss != null) { LastTrace = "floor " + floor.ToString("F4") + " levels/1000 per 5ms: " + Trace(); } if (count >= 2 && OnMiss != null) OnMiss(count + " claps then dropped (" + why + "), levels " + levels); Reset(); }
-    int Done() { int c = count; Levels = levels; Quietest = quietest; SequenceMs = (int)(t - firstT) * 5; Reset(); return c; }
+    int Done() { int c = count; Levels = levels; Quietest = quietest; Loudest = loudest; SequenceMs = (int)(t - firstT) * 5; Reset(); return c; }
     int Frame(double e) {
         t++;
         if (e > Peak) Peak = e;
@@ -68,9 +68,21 @@ public class ClapDetector {
         if (at < blockedUntil) { blockedUntil = at + 190; return; }           // still in applause
         long gap = at - lastT; double even = count == 2 ? (double)gap / (lastT - firstT) : 1; double r = onsetPeak / Math.Max(firstPeak, 1e-9);
         if (count > 0 && (gap < 30 || gap > 160 || r < (needed == 3 ? 0.4 : 0.2) || r > (needed == 3 ? 2.5 : 5) || even < 0.6 || even > 1.67)) Miss("uneven: gap " + gap * 5 + " ms, " + onsetPeak.ToString("F3"));
-        if (count == 0) { firstT = at; firstPeak = quietest = onsetPeak; }
-        quietest = Math.Min(quietest, onsetPeak);
+        if (count == 0) { firstT = at; firstPeak = quietest = loudest = onsetPeak; }
+        quietest = Math.Min(quietest, onsetPeak); loudest = Math.Max(loudest, onsetPeak);
         count++; lastT = at; levels += onsetPeak.ToString("F3") + " ";
         if (count > (needed == 0 ? 3 : needed)) { Miss("too many claps"); blockedUntil = at + 190; }
+    }
+}
+// Holds a triple clap back until we know it was not speech: "Chanakya take control" has three sharp sounds too.
+public class ClapGate {
+    public const int Before = 2500, MinWait = 600, MaxWait = 3000;              // milliseconds
+    long speech = long.MinValue / 2, claps = -1;
+    public bool Waiting { get { return claps >= 0; } }
+    public bool Claps(long now) { if (now - speech < Before) return false; claps = now; return true; }   // false: speech was just heard
+    public bool Speech(long now) { speech = now; bool was = Waiting; claps = -1; return was; }            // true: cancelled a pending one
+    public bool Ready(long now, bool voiceBusy) {
+        if (!Waiting || now - claps < MinWait || (voiceBusy && now - claps < MaxWait)) return false;
+        claps = -1; return true;
     }
 }

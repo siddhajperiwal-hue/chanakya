@@ -120,7 +120,7 @@ class App : Form {
         mic.MinLevel = Level();
         mic.OnStatus = e => { Log(e ?? "listening"); Ui(() => tray.Text = "Clap Wake" + (e == null ? "" : " - " + e)); };
         mic.OnMiss = x => { var dt = mic.Det; string tr = dt == null ? "" : dt.LastTrace; Ui(() => { Log(x); Log("  " + tr); }); };
-        mic.OnClaps = (d, n) => { string lv = d.Levels; bool soft = d.Quietest < d.MinLevel * ClapDetector.SleepFactor;   // going to sleep needs clearly louder claps than waking
+        mic.OnClaps = (d, n) => { string lv = d.Levels; bool soft = d.Quietest < d.MinLevel * ClapDetector.SleepFactor || d.Loudest < d.MinLevel * ClapDetector.LoudestFactor;   // going to sleep needs clearly louder claps than waking
              bool busy = Native.IdleMs() < d.SequenceMs + 150; Ui(() => Claps(n, lv, busy, soft)); };
         var m = new ContextMenuStrip();
         m.Items.Add("Light sleep now", null, (s, e) => LightSleep(true));
@@ -165,9 +165,9 @@ class App : Form {
         if (!VoiceOn()) return;
         try {
             var v = new Voice();
-            v.OnCommand = (id, c) => Ui(() => Command(id, c));
-            v.OnUnsure = (id, c) => Log("voice unsure: " + id + " " + c.ToString("F2"));
-            v.OnStatus = Log; v.OnDictation = Control.Text;
+            v.OnCommand = (id, c) => { Spoke(); Ui(() => Command(id, c)); };
+            v.OnUnsure = (id, c) => { Spoke(); Log("voice unsure: " + id + " " + c.ToString("F2")); };
+            v.OnStatus = Log; v.OnDictation = (x, w) => { Spoke(); Control.Text(x, w); };
             mic.Speech = v;
         } catch (Exception e) { Log("voice failed to start: " + e.Message); }
     }
@@ -208,10 +208,10 @@ class App : Form {
             return Icon.FromHandle(b.GetHicon());
         }
     }
-    void LightSleep(bool pause) {
+    void LightSleep(bool pause, int delay = 1200) {
         if (testing) EndTest();
         if (pause) ThreadPool.QueueUserWorkItem(o => PauseMedia());
-        var t = new System.Windows.Forms.Timer { Interval = 1200 };   // let the mouse settle first
+        var t = new System.Windows.Forms.Timer { Interval = delay };   // let the mouse settle first
         t.Tick += (s, e) => { t.Dispose(); Log("screen off requested"); Native.PostMessage(Handle, 0x112, (IntPtr)0xF170, (IntPtr)2); };
         t.Start();
     }
@@ -234,11 +234,19 @@ class App : Form {
                 if (s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing && Wait(s.TryPauseAsync())) lock (paused) { paused.Add(s); Log("paused " + s.SourceAppUserModelId); }
         } catch (Exception e) { Log("media pause failed: " + e.Message); }
     }
+    readonly ClapGate gate = new ClapGate(); static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    static long Now() { return clock.ElapsedMilliseconds; }
+    void Spoke() { Ui(() => { if (gate.Speech(Now())) Log("  claps ignored: that was speech"); }); }
     void Claps(int n, string levels, bool busy, bool soft) {
         Log(n + " claps, levels " + levels + (busy ? "(keyboard or mouse in use)" : "") + (soft ? "(soft)" : ""));
         if (testing) { testHits++; System.Media.SystemSounds.Asterisk.Play(); tray.ShowBalloonTip(2000, "Clap Wake", "Heard " + n + " claps (" + (n == 2 ? "wake" : soft ? "too soft for light sleep, clap louder" : "light sleep") + ")", ToolTipIcon.Info); }
         else if (display == 0) { if (n == 2) Wake(0); }
-        else if (n == 3 && !busy && !soft && TripleOn()) LightSleep(true);
+        else if (n == 3 && !busy && !soft && TripleOn()) {
+            if (!gate.Claps(Now())) { Log("  ignored: that was speech"); return; }
+            var t = new System.Windows.Forms.Timer { Interval = 100 };
+            t.Tick += (s, e) => { var v = mic.Speech; if (!gate.Waiting) t.Dispose(); else if (gate.Ready(Now(), v != null && v.Busy)) { t.Dispose(); if (display != 0) LightSleep(true, 300); } };
+            t.Start();
+        }
     }
     void Wake(int attempt) {
         Native.SetThreadExecutionState(2);

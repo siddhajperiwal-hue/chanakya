@@ -19,6 +19,9 @@ static class T {
         Check("silence", Run(Bg(5,0)),0); Check("steady noise", Run(Bg(20,0.1)),0);
         foreach (var f in a) { var raw=File.ReadAllBytes(f); var b=new float[(raw.Length-44)/2]; for(int i=0;i<b.Length;i++) b[i]=BitConverter.ToInt16(raw,44+i*2)/32768f; Check("speech "+b.Length/16000+"s", Run(b),0); }
         }
+        var cg = new ClapGate(); cg.Claps(1000); Check("gate: claps alone fire", cg.Ready(1700, false) ? 1 : 0, 1);
+        cg = new ClapGate(); cg.Claps(1000); Check("gate: waits while voice is busy", cg.Ready(1700, true) ? 1 : 0, 0); Check("gate: speech cancels", cg.Speech(1900) ? 1 : 0, 1); Check("gate: stays cancelled", cg.Ready(5000, false) ? 1 : 0, 0);
+        cg = new ClapGate(); cg.Speech(1000); Check("gate: claps right after speech", cg.Claps(2000) ? 1 : 0, 0); Check("gate: claps later", cg.Claps(4000) ? 1 : 0, 1); Check("gate: constant music only delays", cg.Ready(7100, true) ? 1 : 0, 1);
         Need=3; foreach (double vol in new[]{0.0,0.5,1.0}) { int ok=0, bad=0; for(int k=0;k<300;k++){ double g=0.25+0.0013*k; ok+=Run(Music(k,vol,2,2+g,2+2*g)); bad+=Run(Music(k,vol)); } Console.WriteLine("music x"+vol+": triples heard "+ok+"/300, false "+bad+"/300"); if(ok<200||bad>0) fail++; }
         Console.WriteLine(fail+" failures"); return fail;
     }

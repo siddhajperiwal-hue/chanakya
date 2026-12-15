@@ -9,6 +9,7 @@ public class Segmenter {
     readonly double[] re = new double[N], im = new double[N], win = new double[N], hist = new double[320];
     readonly float[] inb = new float[N]; readonly Queue<float[]> pre = new Queue<float[]>(); List<float> cur;
     double floor = 1, sm; int fill, quiet, loud; long fr; double peak; readonly List<double> lev = new List<double>();   // lev: loudness of each step in cur
+    public bool InPhrase { get { return cur != null; } }
     public Segmenter() { for (int i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / N); }
     public void Feed(short[] s, int n) {
         for (int i = 0; i < n; i++) { inb[N - H + fill] = s[i] / 32768f; if (++fill == H) { fill = 0; Step(); Array.Copy(inb, H, inb, 0, N - H); } }
