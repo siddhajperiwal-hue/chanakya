@@ -88,7 +88,7 @@ static class Commands {
             case "unlock":                                    // a SYSTEM task types the PIN; it does nothing unless the PC is locked
                 using (var p = Process.Start(new ProcessStartInfo("schtasks.exe", "/run /tn ClapWakeUnlock") { UseShellExecute = false, CreateNoWindow = true })) { p.WaitForExit(5000); return p.HasExited && p.ExitCode == 0 ? "asked helper" : "helper not available"; }
             case "lock": return LockWorkStation() ? "locked" : "failed";
-            case "clear": dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); sh.MinimizeAll(); return "minimised";
+            case "clear all": dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); sh.MinimizeAll(); if (Control.Active) { Thread.Sleep(600); Control.Place(); } return "minimised";
             case "music": return Music();
             case "claude": case "codex": return OpenTerminal(id);
         }

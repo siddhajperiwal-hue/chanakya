@@ -179,7 +179,10 @@ class App : Form {
         if (id == "stop") { Control.Interrupt(); return; }
         if (id == "close") { Control.Close(); return; }
         if (id == "mute" || id == "unmute") { Control.Mute(id == "mute"); return; }
-        if (id == "cancel" || (id == "clear" && Control.Active)) { Control.Cancel(); return; }
+        if (id == "cancel" || id == "clear") {
+            if (Control.Active) Control.Cancel(); else if (id == "clear") { Log("  clear: only during take control"); tray.ShowBalloonTip(3000, "Chanakya", "To show the desktop, say \"Chanakya clear all\".", ToolTipIcon.Info); }
+            return;
+        }
         if (id == "control") {
             if (Control.Active) { Control.Tell("Already listening. Finish your request with \"go\"."); return; }
             Control.OnEnd = () => { var sp = mic.Speech; if (sp != null) sp.Dictate = false; };

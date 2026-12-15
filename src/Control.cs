@@ -125,7 +125,7 @@ public static class Control {
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     // Small always-on-top window at the bottom left of the main screen, shown without taking the focus.
-    static void Place() {
+    public static void Place() {
         var a = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea; int w = Math.Min(640, a.Width / 2), h = Math.Min(360, a.Height / 2);
         EnumWindows((hw, l) => {
             var t = new StringBuilder(128); GetWindowText(hw, t, 128); if (t.ToString() != Title || !IsWindowVisible(hw)) return true;
