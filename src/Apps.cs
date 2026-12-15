@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-// "Close <app>": asks every window of the best matching open app to close, as its X button would. Never force-quits.
+// "Open <app>" starts the Start menu app whose name sounds closest. "Close <app>" asks every window of the best matching open app to close, as its X button would. Never force-quits.
 static class Apps {
     delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("user32")] static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -36,13 +36,33 @@ static class Apps {
         }, IntPtr.Zero);
         return new List<App>(d.Values);
     }
+    static string Tidy(string said) { return Regex.Replace(Matcher.Latin(said).Trim(), @"^(the|my)\s+|(\s+(app|application|window|please|ap|ep))+$", "", RegexOptions.IgnoreCase); }
+    static readonly Dictionary<string, string> Short = new Dictionary<string, string> { { "visual studio code", "vs code|code" }, { "google chrome", "browser" }, { "command prompt", "cmd" }, { "file explorer", "files|file manager|explorer|my computer" }, { "terminal", "windows terminal" }, { "settings", "windows settings" }, { "microsoft store", "app store" } };
+    // Start menu apps: name and launch id.
+    static List<KeyValuePair<App, string>> Installed() {
+        var l = new List<KeyValuePair<App, string>>(); dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+        foreach (dynamic i in (System.Collections.IEnumerable)shell.NameSpace("shell:AppsFolder").Items()) {
+            string n = i.Name, id = i.Path; if (Regex.IsMatch(n, @"uninstall|\bremove\b|\bsetup\b|read ?me|\bhelp\b|documentation|website|manual|release notes|license", RegexOptions.IgnoreCase) || id.StartsWith("http")) continue;
+            var a = new App { name = n }; a.names.Add(n); string also; if (Short.TryGetValue(n.ToLowerInvariant(), out also)) a.names.AddRange(also.Split('|')); l.Add(new KeyValuePair<App, string>(a, id));
+        }
+        return l;
+    }
+    public static string FindInstalled(string said, out string id) {
+        string z = Matcher.Sound(Tidy(said)); double top = 0.72; App pick = null; id = null;
+        foreach (var k in Installed()) { double s = Fit(z, k.Key) - k.Key.name.Length * 0.0005; if (s > top) { top = s; pick = k.Key; id = k.Value; } }   // on a tie, the shorter name
+        return pick == null ? null : pick.name;
+    }
+    public static string Open(string said) {
+        string id, name = FindInstalled(said, out id); if (name == null) return "no app called " + said;
+        Process.Start(new ProcessStartInfo("explorer.exe", "\"shell:AppsFolder\\" + id + "\"") { UseShellExecute = true }); return "opening " + name;
+    }
     static double Fit(string z, App a) {
         double best = 0;
-        foreach (var n in a.names) { var w = n.Split(' '); for (int i = 0; i < w.Length; i++) { double s = Matcher.Sound(string.Join("", w, i, w.Length - i)) == z ? 1 : Matcher.Sim(z, Matcher.Sound(string.Join("", w, i, w.Length - i))); if (i > 0) s -= 0.02; best = Math.Max(best, s); } best = Math.Max(best, Matcher.Sound(w[0]) == z ? 0.97 : 0); }
+        foreach (var n in a.names) { var w = n.Split(' '); for (int i = 0; i < w.Length; i++) { double s = Matcher.Sound(string.Join("", w, i, w.Length - i)) == z ? 1 : Matcher.Sim(z, Matcher.Sound(string.Join("", w, i, w.Length - i))); if (i > 0) s -= 0.02; best = Math.Max(best, s); } for (int i = 1; i < w.Length; i++) if (Matcher.Sound(string.Join("", w, 0, i)) == z) best = Math.Max(best, 0.97); }
         return best;
     }
     public static string Find(string said, out List<IntPtr> wins) {
-        said = Regex.Replace(Matcher.Latin(said).Trim(), @"^(the|my)\s+|(\s+(app|application|window|please|ap|ep))+$", "", RegexOptions.IgnoreCase); string z = Matcher.Sound(said); App pick = null; double top = 0.7;
+        string z = Matcher.Sound(Tidy(said)); App pick = null; double top = 0.7;
         foreach (var a in Running()) { double s = Fit(z, a); if (s > top) { top = s; pick = a; } }
         wins = pick == null ? null : pick.wins; return pick == null ? null : pick.name;
     }

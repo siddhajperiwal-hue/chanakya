@@ -67,9 +67,9 @@ public static class Matcher {
         return id;
     }
     const string Wake1 = "^(C|k|j|s)h?[aeiou]+[nrl]+[aeiou]*[bdgmnpt]?[aeiou]*k[aeiou]+", Wake2 = "^C[aeiou]+n[aeiou]+(l[aeiou]*|[aeiou])";
-    static readonly string[] Play = { "plai", "plais", "plaid", "ple", "plei" }, Close = { "klose", "klos", "kloj", "kloje", "klosd", "klosed", "klotes" };
-    static string VerbOf(string word) { string z = Sound(word); return Array.IndexOf(Play, z) >= 0 ? "play" : Array.IndexOf(Close, z) >= 0 ? "close" : null; }
-    // "Chanakya play <song>" / "Chanakya close <app>": returns the verb and the free text after it, or null.
+    static readonly string[] Play = { "plai", "plais", "plaid", "ple", "plei" }, Close = { "klose", "klos", "kloj", "kloje", "klosd", "klosed", "klotes" }, OpenWords = { "open", "opan", "opens", "opened", "oupen" };
+    static string VerbOf(string word) { string z = Sound(word); return Array.IndexOf(Play, z) >= 0 ? "play" : Array.IndexOf(Close, z) >= 0 ? "close" : Array.IndexOf(OpenWords, z) >= 0 ? "open" : null; }
+    // "Chanakya play <song>" / "Chanakya close <app>" / "Chanakya open <app>": returns the verb and the free text after it, or null.
     // needWake is false for a second, English hearing of the same phrase, where the name often comes out wrong.
     public static string Open(string text, bool needWake, out string arg) {
         arg = ""; int cut = text.IndexOf("<|"); if (cut >= 0) text = text.Substring(0, cut);

@@ -89,6 +89,7 @@ static class Commands {
     public static string Run(string id) {
         if (id.StartsWith("volume ")) { SetVolume(int.Parse(id.Substring(7))); return "now " + GetVolume(); }
         if (id.StartsWith("play:")) return Spotify.Play(id.Substring(5));
+        if (id.StartsWith("open:")) return Apps.Open(id.Substring(5));
         if (id.StartsWith("close:")) return Apps.Close(id.Substring(6));
         switch (id) {
             case "next": var s = Session(false); return s == null ? "nothing to skip" : "skipped: " + Wait(s.TrySkipNextAsync());
