@@ -24,7 +24,7 @@ public class Voice : IDisposable {
     // Background filter while dictating. "user" is how loud the person who said "take control" is.
     public static double GateAt = 0.25, KeepAt = 0.4; double lastCommand, user; public Action<string> OnNote = x => { };
     void Follow(double level) { user = user * 0.8 + level * 0.2; seg.Gate = (float)(user * GateAt); }
-    static readonly System.Text.RegularExpressions.Regex Short = new System.Text.RegularExpressions.Regex(@"^\W*(send\W+)?(go|stop|clear|cancel|(un)?mute)\W*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase), Letters = new System.Text.RegularExpressions.Regex(@"[A-Za-z\u0900-\u097F]");
+    static readonly System.Text.RegularExpressions.Regex Short = new System.Text.RegularExpressions.Regex(@"^\W*(send\W+)?(go|stop|close|clear|cancel|(un)?mute)\W*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase), Letters = new System.Text.RegularExpressions.Regex(@"[A-Za-z\u0900-\u097F]");
     volatile bool dictate; public Action<string, bool> OnDictation;   // text, and whether it began with the wake word
     public bool Dictate { get { return dictate; } set { user = value ? lastCommand : 0; seg.Gate = (float)(user * GateAt); seg.Long = value; dictate = value; } }
     static IntPtr primed;                                                       // automatic language, told to expect the name (offsets 72 and 80: vocabulary list and its length)

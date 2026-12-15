@@ -37,10 +37,22 @@ public static class Control {
         Active = true; new Thread(Work) { IsBackground = true }.Start();
     }
     public static void Text(string s, bool wake) { if (Active) q.Add(new Item { text = s, wake = wake }); }
-    // "stop": ends the conversation and closes Claude, even if listening had already ended.
-    public static void Stop() {
+    // "close": ends the conversation and closes Claude, even if listening had already ended.
+    public static void Close() {
         if (Active) { q.Add(new Item { cmd = 's' }); return; }
         new Thread(() => { try { if (CloseAll(0)) { Log("  control: Claude closed"); Tell("Claude closed"); } } catch (Exception e) { Log("  control: close failed: " + e.Message); } }) { IsBackground = true }.Start();
+    }
+    // "stop": interrupts what Claude is doing. The conversation goes on.
+    public static void Interrupt() {
+        if (Active) { q.Add(new Item { cmd = 'x' }); return; }
+        new Thread(() => { try { pid = FindClaude(); if (pid != 0) Halt(0); } catch (Exception e) { Log("  control: stop failed: " + e.Message); } }) { IsBackground = true }.Start();
+    }
+    static volatile bool running = true;                                        // a request was sent and not interrupted yet
+    static void Halt(int typed) {
+        if (!running || Finished(Screen())) { Log("  control: nothing to stop"); Tell("Claude is not doing anything right now. Say \"close\" to end."); return; }
+        running = false; turn++; Keys("\x1b"); Thread.Sleep(400);               // one Esc only: two in a row open another menu
+        if (typed == 0) Keys("\x15");                                           // Claude may put the stopped request back in the box
+        Log("  control: stopped Claude"); Tell("Stopped. Say your next request.");
     }
     public static void Rest() { if (Active) q.Add(new Item { cmd = 'r' }); }          // stop listening but keep the session
     public static void Mute(bool on) { if (Active) q.Add(new Item { cmd = on ? 'm' : 'u' }); }
@@ -54,8 +66,12 @@ public static class Control {
     static string Prompt() {
         try { return Regex.Replace(System.IO.File.ReadAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "take-control-prompt.txt")), @"\s+", " ").Replace('"', '\'').Replace(';', ',').Replace('\\', '/').Trim(); } catch { return "The user speaks and speech recognition types their words, which may be distorted. Do what they say on this PC."; }
     }
-    // "stop" or "cancel" said on its own: returns 's', 'c' or '\0'.
-    public static char Word(string s) { var m = Regex.Match(s.Trim(), @"^(\w+[\s,]+)?(stop|cancel|clear(?=[\s.!]*$|\s+(it|that|this|all|text|everything)[\s.!]*$))(\s+\w+)?[\s.!]*$", RegexOptions.IgnoreCase); return m.Success && (m.Groups[4].Length == 0 || m.Groups[2].Value.ToLower() == "clear") ? char.ToLower(m.Groups[2].Value[0]) : '\0'; }
+    // A control word said on its own: 'x' stop, 's' close, 'c' clear or cancel, '\0' none.
+    public static char Word(string s) {
+        if (Regex.IsMatch(s, @"^\W*(\w+[\s,]+)?close(\s+(the\s+)?(chat|claude|chanakya|assistant|conversation))?\W*$", RegexOptions.IgnoreCase)) return 's';
+        char w = Word0(s); return w == 's' ? 'x' : w;
+    }
+    static char Word0(string s) { var m = Regex.Match(s.Trim(), @"^(\w+[\s,]+)?(stop|cancel|clear(?=[\s.!]*$|\s+(it|that|this|all|text|everything)[\s.!]*$))(\s+\w+)?[\s.!]*$", RegexOptions.IgnoreCase); return m.Success && (m.Groups[4].Length == 0 || m.Groups[2].Value.ToLower() == "clear") ? char.ToLower(m.Groups[2].Value[0]) : '\0'; }
     static readonly Regex GoEnd = new Regex(@"(^|[\s,.;:!?-]+)(send\s+)?go[\s.!?,]*$", RegexOptions.IgnoreCase);
     // Splits off a final "go". Returns the cleaned text.
     public static string Clean(string s, bool first, out bool go) {
@@ -156,7 +172,7 @@ public static class Control {
         int typed = 0; bool open = true, close = false, muted = false; string end = "conversation ended"; Pause();   // typed: characters waiting in Claude's box
         try {
             pid = FindClaude(); if (pid != 0) { CloseAll(pid); Place(); Log("  control: rejoined the open session"); } else if (!Launch()) { end = "Claude did not open"; return; }
-            Tell("Listening. Finish each request with \"go\". Say \"stop\" to end.");
+            Tell("Listening. Finish each request with \"go\". \"Stop\" interrupts Claude, \"close\" ends.");
             while (true) {
                 Item it; if (!q.TryTake(out it, muted ? QuietMs * 12 : QuietMs)) { end = "nothing heard for a while, conversation ended"; return; }
                 if (it.cmd == 's') { close = true; return; }
@@ -169,14 +185,15 @@ public static class Control {
                 if (it.cmd == '\0' && !open) {                                  // between requests
                     if (it.wake) { open = true; Pause(); } else if (Playing()) continue; else open = true;   // music on: needs "Chanakya" first
                 }
-                char w = it.cmd == 'c' ? 'c' : Word(it.text); if (w == 's') { close = true; return; }
+                char w = it.cmd == 'c' || it.cmd == 'x' ? it.cmd : Word(it.text); if (w == 's') { close = true; return; }
+                if (w == 'x') { open = true; Halt(typed); continue; }
                 if (w == 'c') { EraseAll(ref typed); Log("  control: request cleared"); continue; }
                 bool go; string s = Clean(it.text, typed == 0, out go);
                 if ((s != "" || (go && typed > 0)) && Asking()) { Tell("Claude needs you to choose something. Click the Chanakya window and choose."); continue; }
                 if (s != "") { s = (typed > 0 ? " " : "") + s; if (!Keys(s)) { end = "could not reach Claude, conversation ended"; return; } typed += s.Length; }
                 if (!go || typed == 0) continue;
                 Thread.Sleep(150); if (!Keys("\r")) { end = "could not reach Claude, conversation ended"; return; }
-                typed = 0; open = false; Log("  control: sent"); Resume();
+                typed = 0; open = false; running = true; Log("  control: sent"); Resume();
                 int my = ++turn; new Thread(() => Reply(my)) { IsBackground = true }.Start();
             }
         } catch (Exception e) { end = "failed: " + e.Message; }

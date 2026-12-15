@@ -6,9 +6,9 @@ using System.Text.RegularExpressions;
 public static class Matcher {
     static readonly string[][] Cmds = {
         new[] { "sleep", "light sleep", "lait slip" }, new[] { "next", "next song", "nekst song", "nek song", "nekst sang" },
-        new[] { "chrome", "open chrome", "opan krom" }, new[] { "lock", "lock" }, new[] { "unlock", "unlock", "anlok", "on lock", "and lock" }, new[] { "control", "take control", "tek kantrol", "tek kontrol" }, new[] { "stop", "stop", "stap", "stok" }, new[] { "cancel", "cancel", "kainsal" }, new[] { "mute", "mute", "myut" }, new[] { "unmute", "unmute", "anmyut", "on mute" },
+        new[] { "chrome", "open chrome", "opan krom" }, new[] { "lock", "lock" }, new[] { "unlock", "unlock", "anlok", "on lock", "and lock" }, new[] { "control", "take control", "tek kantrol", "tek kontrol" }, new[] { "stop", "stop", "stap", "stok" }, new[] { "close", "close", "kloj", "klos" }, new[] { "cancel", "cancel", "kainsal" }, new[] { "mute", "mute", "myut" }, new[] { "unmute", "unmute", "anmyut", "on mute" },
         new[] { "clear", "clear", "kliyar", "klir" },
-        new[] { "music", "music", "myujik" }, new[] { "claude", "claude", "cloud", "klod", "kloj", "klord", "klor", "klaud", "flor" },
+        new[] { "music", "music", "myujik" }, new[] { "claude", "claude", "cloud", "klod", "klord", "klor", "klaud", "flor" },
         new[] { "codex", "gpt", "jipiti", "chat gpt", "chait jipiti", "chet jipiti", "codex", "kodek", "kode x" } };
     static readonly string[] VolWords = { "volume", "volyum", "valyum", "bolivud" };
     static readonly List<KeyValuePair<string, int>> Nums = new List<KeyValuePair<string, int>>();

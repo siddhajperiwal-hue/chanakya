@@ -175,8 +175,9 @@ class App : Form {
         Log("voice: " + id + " " + conf.ToString("F2"));
         if (locked && id != "unlock" && id != "sleep" && id != "next" && id != "music" && !id.StartsWith("volume")) { Log("  ignored: PC is locked"); return; }
         try { new System.Media.SoundPlayer(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\Media\\Speech On.wav").Play(); } catch { }
-        if (id == "stop" || id == "control") { Control.Log = Log; Control.Tell = x => Ui(() => tray.ShowBalloonTip(3000, "Chanakya", x, ToolTipIcon.Info)); }
-        if (id == "stop") { Control.Stop(); return; }
+        if (id == "stop" || id == "close" || id == "control") { Control.Log = Log; Control.Tell = x => Ui(() => tray.ShowBalloonTip(3000, "Chanakya", x, ToolTipIcon.Info)); }
+        if (id == "stop") { Control.Interrupt(); return; }
+        if (id == "close") { Control.Close(); return; }
         if (id == "mute" || id == "unmute") { Control.Mute(id == "mute"); return; }
         if (id == "cancel" || (id == "clear" && Control.Active)) { Control.Cancel(); return; }
         if (id == "control") {
