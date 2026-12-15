@@ -49,7 +49,7 @@ public static class Control {
         try { return Regex.Replace(System.IO.File.ReadAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "take-control-prompt.txt")), @"\s+", " ").Replace('"', '\'').Replace(';', ',').Replace('\\', '/').Trim(); } catch { return "The user speaks and speech recognition types their words, which may be distorted. Do what they say on this PC."; }
     }
     // "stop" or "cancel" said on its own: returns 's', 'c' or '\0'.
-    public static char Word(string s) { var m = Regex.Match(s.Trim(), @"^(\w+[\s,]+)?(stop|cancel)[\s.!]*$", RegexOptions.IgnoreCase); return m.Success ? char.ToLower(m.Groups[2].Value[0]) : '\0'; }
+    public static char Word(string s) { var m = Regex.Match(s.Trim(), @"^(\w+[\s,]+)?(stop|cancel|clear(?=[\s.!]*$|\s+(it|that|this|all|text|everything)[\s.!]*$))(\s+\w+)?[\s.!]*$", RegexOptions.IgnoreCase); return m.Success && (m.Groups[4].Length == 0 || m.Groups[2].Value.ToLower() == "clear") ? char.ToLower(m.Groups[2].Value[0]) : '\0'; }
     static readonly Regex GoEnd = new Regex(@"(^|[\s,.;:!?-]+)(send\s+)?go[\s.!?,]*$", RegexOptions.IgnoreCase);
     // Splits off a final "go". Returns the cleaned text.
     public static string Clean(string s, bool first, out bool go) {
@@ -144,7 +144,8 @@ public static class Control {
         for (int i = at + 1; i < L.Length && L[i].Trim() != "" && !Regex.IsMatch(L[i], "^\\s*[\u273B\u2722\u2733\u2736\u00B7\u2500\u276F*]"); i++) sb.Append(' ').Append(L[i].Trim());
         return sb.ToString();
     }
-    static void Erase(ref int n) { if (n > 0 && Alive()) Keys(new string('\x7f', n)); n = 0; }     // removes text that was typed but not sent
+    static void Erase(ref int n) { if (n > 0 && Alive()) Keys(new string('\x7f', n)); n = 0; }
+    static void EraseAll(ref int n) { Erase(ref n); if (Alive()) Keys("\x15"); }              // Ctrl+U: also removes anything typed by hand     // removes text that was typed but not sent
     static void Work() {
         int typed = 0; bool open = true, close = false; string end = "conversation ended"; Pause();   // typed: characters waiting in Claude's box
         try {
@@ -159,7 +160,7 @@ public static class Control {
                     if (it.wake) { open = true; Pause(); } else if (Playing()) continue; else open = true;   // music on: needs "Chanakya" first
                 }
                 char w = it.cmd == 'c' ? 'c' : Word(it.text); if (w == 's') { close = true; return; }
-                if (w == 'c') { Erase(ref typed); Log("  control: request cleared"); continue; }
+                if (w == 'c') { EraseAll(ref typed); Log("  control: request cleared"); continue; }
                 bool go; string s = Clean(it.text, typed == 0, out go);
                 if ((s != "" || (go && typed > 0)) && Asking()) { Tell("Claude needs you to choose something. Click the Chanakya window and choose."); continue; }
                 if (s != "") { s = (typed > 0 ? " " : "") + s; if (!Keys(s)) { end = "could not reach Claude, conversation ended"; return; } typed += s.Length; }
