@@ -173,7 +173,7 @@ class App : Form {
     }
     void Command(string id, float conf) {
         Log("voice: " + id + " " + conf.ToString("F2"));
-        if (locked && id != "unlock" && id != "sleep" && id != "next" && id != "music" && !id.StartsWith("volume")) { Log("  ignored: PC is locked"); return; }
+        if (locked && id != "unlock" && id != "sleep" && id != "next" && id != "previous" && id != "pause" && id != "music" && !id.StartsWith("volume")) { Log("  ignored: PC is locked"); return; }
         try { new System.Media.SoundPlayer(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\Media\\Speech On.wav").Play(); } catch { }
         if (id == "stop" || id == "close" || id == "control") { Control.Log = Log; Control.Tell = x => Ui(() => tray.ShowBalloonTip(3000, "Chanakya", x, ToolTipIcon.Info)); }
         if (id == "stop") { Control.Interrupt(); return; }
@@ -190,7 +190,7 @@ class App : Form {
             Control.Start(); if (mic.Speech != null) mic.Speech.Dictate = true; return;
         }
         if (id == "sleep") { if (display != 0) LightSleep(true); return; }
-        var t = new Thread(() => { try { Log("  " + id + ": " + Commands.Run(id)); } catch (Exception e) { Log("  " + id + " failed: " + e.Message); } });
+        var t = new Thread(() => { try { string r = Commands.Run(id); Log("  " + id + ": " + r); if (id.Contains(":")) Ui(() => tray.ShowBalloonTip(3000, "Chanakya", char.ToUpper(r[0]) + r.Substring(1), ToolTipIcon.Info)); } catch (Exception e) { Log("  " + id + " failed: " + e.Message); } });
         t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
     }
     static bool TripleOn() { using (var r = Registry.CurrentUser.CreateSubKey(Cfg)) return (string)r.GetValue("TripleClap", "On") == "On"; }

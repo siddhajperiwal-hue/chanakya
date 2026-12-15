@@ -15,6 +15,7 @@ public class Voice : IDisposable {
     [DllImport(L, CallingConvention = CC)] static extern IntPtr transcribe_full_text(IntPtr s);
     static bool ready; static readonly object gate = new object();
     public static string Dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "engine");
+    static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew(); long named0 = -100000;   // when the name was last said on its own
     public static int UnloadMs = 10000;                                         // free the memory after 10 quiet seconds; reloading is hidden by OnSpeech
     readonly Segmenter seg = new Segmenter(); struct Phrase { public float[] pcm; public double level; } readonly Queue<Phrase> q = new Queue<Phrase>(); readonly Thread th; volatile bool stop; bool busy, warm;
     public Action<string, float> OnCommand, OnUnsure; public Action<string> OnStatus, OnText;
@@ -79,6 +80,18 @@ public class Voice : IDisposable {
                 bool dict = dictate; string text = p.Length < 16000 * (dict ? 12 : 5) ? Hear(s, p, false) : "";
                 if (OnText != null) OnText(text);
                 double score; string rest, id = Matcher.Match(text, out score, out rest);
+                // "Chanakya" ... pause ... "next song": the name alone counts for the phrase that follows it.
+                long began = clock.ElapsedMilliseconds - p.Length / 16;
+                if (id == null && text != "" && began - named0 < 2500) {
+                    string joined = "Chanakya " + text, r2, a2; double s2; string id2 = Matcher.Match(joined, out s2, out r2);
+                    if (s2 >= Matcher.Enough || Matcher.Open(joined, true, out a2) != null) { text = joined; id = id2; score = s2; rest = r2; }
+                }
+                named0 = id != null && rest == "" && score < Matcher.Enough ? clock.ElapsedMilliseconds : -100000;
+                string arg; string verb = score < 0.85 ? Matcher.Open(text, true, out arg) : null;
+                if (verb != null) {                                             // free text: hear it again in English for better names
+                    string arg2; Matcher.Open(text, true, out arg); string en = Hear(s, p, true); if (Matcher.Open(en, false, out arg2) == verb && arg2 != "") arg = arg2;
+                    id = verb + ":" + arg; score = 1;
+                }
                 if (id != null && score >= Matcher.Enough) { lastCommand = level; if (dict) user = level; }
                 if (dict && (id == null || score < Matcher.Enough)) {
                     if (!dictate || OnDictation == null) continue;

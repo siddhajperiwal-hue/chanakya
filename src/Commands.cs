@@ -45,6 +45,12 @@ static class Commands {
         try { foreach (var s in Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync()).GetSessions()) if (Playing(s)) return true; } catch { }
         return false;
     }
+    public static string NowPlaying(bool spotifyOnly) { try { var s = Session(spotifyOnly); if (s == null) return ""; var p = Wait(s.TryGetMediaPropertiesAsync()); return p.Title + " by " + p.Artist; } catch { return ""; } }
+    static string Previous() {
+        var s = Session(false); if (s == null) return "nothing to go back to"; string was = NowPlaying(false); Wait(s.TrySkipPreviousAsync());
+        for (int i = 0; i < 6; i++) { Thread.Sleep(150); if (NowPlaying(false) != was) return "now " + NowPlaying(false); }
+        Wait(s.TrySkipPreviousAsync()); Thread.Sleep(800); return "now " + NowPlaying(false);   // the first press only restarts a song that is under way
+    }
     static string Music() {
         Process.Start(new ProcessStartInfo("spotify:") { UseShellExecute = true });
         for (int i = 0; i < 40; i++) {                        // Spotify can take a while to start
@@ -82,8 +88,12 @@ static class Commands {
     }
     public static string Run(string id) {
         if (id.StartsWith("volume ")) { SetVolume(int.Parse(id.Substring(7))); return "now " + GetVolume(); }
+        if (id.StartsWith("play:")) return Spotify.Play(id.Substring(5));
+        if (id.StartsWith("close:")) return Apps.Close(id.Substring(6));
         switch (id) {
             case "next": var s = Session(false); return s == null ? "nothing to skip" : "skipped: " + Wait(s.TrySkipNextAsync());
+            case "previous": return Previous();
+            case "pause": int n = 0; foreach (var a in Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync()).GetSessions()) if (Playing(a) && Wait(a.TryPauseAsync())) n++; return n == 0 ? "nothing is playing" : "paused " + n;
             case "chrome": Process.Start(new ProcessStartInfo("chrome.exe") { UseShellExecute = true }); return "opened";
             case "unlock":                                    // a SYSTEM task types the PIN; it does nothing unless the PC is locked
                 using (var p = Process.Start(new ProcessStartInfo("schtasks.exe", "/run /tn ClapWakeUnlock") { UseShellExecute = false, CreateNoWindow = true })) { p.WaitForExit(5000); return p.HasExited && p.ExitCode == 0 ? "asked helper" : "helper not available"; }

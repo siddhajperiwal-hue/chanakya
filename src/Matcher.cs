@@ -5,10 +5,12 @@ using System.Text.RegularExpressions;
 // Turns a transcript (English or Hindi script) into a command, only if the whole phrase is "Chanakya <command>".
 public static class Matcher {
     static readonly string[][] Cmds = {
-        new[] { "sleep", "light sleep", "lait slip" }, new[] { "next", "next song", "nekst song", "nek song", "nekst sang" },
-        new[] { "chrome", "open chrome", "opan krom" }, new[] { "lock", "lock" }, new[] { "unlock", "unlock", "anlok", "on lock", "and lock" }, new[] { "control", "take control", "tek kantrol", "tek kontrol" }, new[] { "stop", "stop", "stap", "stok" }, new[] { "close", "close", "kloj", "klos" }, new[] { "cancel", "cancel", "kainsal" }, new[] { "mute", "mute", "myut" }, new[] { "unmute", "unmute", "anmyut", "on mute" },
+        new[] { "sleep", "light sleep", "lait slip" }, new[] { "next", "next song", "nekst song", "nek song", "nekst sang", "play next song", "ple nekst song" },
+        new[] { "chrome", "open chrome", "opan krom" }, new[] { "lock", "lock" }, new[] { "unlock", "unlock", "anlok", "on lock", "and lock" }, new[] { "control", "take control", "tek kantrol", "tek kontrol" }, new[] { "stop", "stop", "stap", "stok" }, new[] { "close", "close", "kloj", "klos", "clothes" }, new[] { "cancel", "cancel", "kainsal" }, new[] { "mute", "mute", "myut" }, new[] { "unmute", "unmute", "anmyut", "on mute" },
         new[] { "clear", "clear", "kliyar", "klir" }, new[] { "clear all", "clear all", "clear ol", "kliyar al", "kliyar ol", "klir al", "klir ol" },
-        new[] { "music", "music", "myujik" }, new[] { "claude", "claude", "cloud", "klod", "klord", "klor", "klaud", "flor" },
+        new[] { "music", "music", "myujik", "play music", "ple myujik", "play spotify" },
+        new[] { "pause", "pause", "pause music", "pause the music", "pause song", "poj", "poj myujik", "pos myujik", "poj song" },
+        new[] { "previous", "previous song", "previous", "privias song", "privias sang", "priviyas song", "last song", "play previous song", "ple privias song" }, new[] { "claude", "claude", "cloud", "klod", "klord", "klor", "klaud", "flor" },
         new[] { "codex", "gpt", "jipiti", "chat gpt", "chait jipiti", "chet jipiti", "codex", "kodek", "kode x" } };
     static readonly string[] VolWords = { "volume", "volyum", "valyum", "bolivud" };
     static readonly List<KeyValuePair<string, int>> Nums = new List<KeyValuePair<string, int>>();
@@ -20,7 +22,7 @@ public static class Matcher {
         foreach (var h in new[] { "hundred", "one hundred", "handred", "van handred", "full", "ful" }) Nums.Add(new KeyValuePair<string, int>(Sound(h), 100));
     }
     // Hindi script to rough Latin spelling.
-    static string Latin(string s) {
+    public static string Latin(string s) {
         const string cons = "k kh g gh n ch chh j jh n t th d dh n t th d dh n n p ph b bh m y r r l l l v sh sh s h";
         var c = cons.Split(' '); var o = new StringBuilder(); bool inherent = false;
         s = s.Normalize(NormalizationForm.FormD);
@@ -39,13 +41,13 @@ public static class Matcher {
         return o.ToString();
     }
     // Collapses spelling differences: "Chrome"/"krom", "music"/"myujik".
-    static string Sound(string s) {
+    public static string Sound(string s) {
         s = Regex.Replace(Latin(s).ToLowerInvariant(), "[^a-z0-9]", "");
         s = s.Replace("chh", "ch").Replace("sh", "s").Replace("ch", "C").Replace("ph", "f").Replace("th", "t").Replace("dh", "d").Replace("kh", "k").Replace("gh", "").Replace("bh", "b").Replace("jh", "j");
         s = s.Replace("ck", "k").Replace("x", "ks").Replace("c", "k").Replace("q", "k").Replace("w", "v").Replace("z", "j").Replace("ee", "i").Replace("oo", "u").Replace("y", "i");
         s = Regex.Replace(s, "([A-Za-z])\\1+", "$1"); return s.Replace("Crom", "krom");
     }
-    static double Sim(string a, string b) {
+    public static double Sim(string a, string b) {
         var p = new int[b.Length + 1]; for (int j = 0; j <= b.Length; j++) p[j] = j;
         for (int i = 1; i <= a.Length; i++) { int d = p[0]; p[0] = i; for (int j = 1; j <= b.Length; j++) { int t = p[j]; p[j] = Math.Min(Math.Min(p[j] + 1, p[j - 1] + 1), d + (a[i - 1] == b[j - 1] ? 0 : 1)); d = t; } }
         double r = 1 - (double)p[b.Length] / Math.Max(1, Math.Max(a.Length, b.Length));
@@ -64,14 +66,29 @@ public static class Matcher {
         }
         return id;
     }
+    const string Wake1 = "^(C|k|j|s)h?[aeiou]+[nrl]+[aeiou]*[bdgmnpt]?[aeiou]*k[aeiou]+", Wake2 = "^C[aeiou]+n[aeiou]+(l[aeiou]*|[aeiou])";
+    static readonly string[] Play = { "plai", "plais", "plaid", "ple", "plei" }, Close = { "klose", "klos", "kloj", "kloje", "klosd", "klosed", "klotes" };
+    static string VerbOf(string word) { string z = Sound(word); return Array.IndexOf(Play, z) >= 0 ? "play" : Array.IndexOf(Close, z) >= 0 ? "close" : null; }
+    // "Chanakya play <song>" / "Chanakya close <app>": returns the verb and the free text after it, or null.
+    // needWake is false for a second, English hearing of the same phrase, where the name often comes out wrong.
+    public static string Open(string text, bool needWake, out string arg) {
+        arg = ""; int cut = text.IndexOf("<|"); if (cut >= 0) text = text.Substring(0, cut);
+        var w = text.Split(new[] { ' ', ',', '.', '!', '?', '\u0964' }, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = needWake ? 1 : 0; i < w.Length - 1 && i < 6; i++) {
+            string v = VerbOf(w[i]); if (v == null) continue;
+            string name = Sound(string.Join("", w, 0, i)); if (needWake && !Regex.IsMatch(name, Wake1 + "m?$") && !Regex.IsMatch(name, Wake2 + "$")) return null;
+            arg = string.Join(" ", w, i + 1, w.Length - i - 1); return v;
+        }
+        return null;
+    }
     public const double Enough = 0.7;
     // Returns null if the wake word was not said. Otherwise the best command, its score, and what followed the wake word.
     public static string Match(string text, out double score, out string rest) {
         score = 0; rest = null; string best = null; int cut = text.IndexOf("<|"); if (cut >= 0) text = text.Substring(0, cut);
         string z = Sound(text);
         // Usual forms: Canakia, jankia, kanake, Calokia, Canatke. Without a "k" sound only longer "Ch..." forms count (Canelia, Cania, Canel), so "chal" or "China" do not.
-        var m = Regex.Match(z, "^(C|k|j|s)h?[aeiou]+[nrl]+[aeiou]*[bdgmnpt]?[aeiou]*k[aeiou]+"); int min = 3;
-        if (!m.Success) { m = Regex.Match(z, "^C[aeiou]+n[aeiou]+(l[aeiou]*|[aeiou])"); min = 5; if (!m.Success || m.Length < min) return null; }
+        var m = Regex.Match(z, Wake1); int min = 3;
+        if (!m.Success) { m = Regex.Match(z, Wake2); min = 5; if (!m.Success || m.Length < min) return null; }
         for (int e = m.Length; e >= min; e--) foreach (int skip in new[] { 0, 1 }) {
             if (skip == 1 && !(e < z.Length && z[e] == 'm')) continue;            // "Chanakyam music"
             string r = z.Substring(e + skip); double s; string id = Best(r, out s);
